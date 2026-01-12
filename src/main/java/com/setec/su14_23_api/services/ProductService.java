@@ -1,16 +1,20 @@
 package com.setec.su14_23_api.services;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.ServletComponentScan;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import com.setec.su14_23_api.configurations.FileUploadUtil;
+import com.setec.su14_23_api.exceptions.MyResourceNotFoundException;
 import com.setec.su14_23_api.models.Category;
 import com.setec.su14_23_api.models.Product;
 import com.setec.su14_23_api.repositorys.ProductRepository;
@@ -29,10 +33,26 @@ public class ProductService {
         this.productRepository = productRepository;
     }
 
+    public String getUrlServer() {
+
+        return ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+    }
+
     @Async
     public List<Product> getAllProducts() {
         var products = this.productRepository.findAll();
-        return products;
+        List<Product> products1 = new ArrayList<>();
+        for (Product product : products) {
+            Product product1 = new Product();
+            product1.setId(product.getId());
+            product1.setProductName(product.getProductName());
+            product1.setBarcode(product.getBarcode());
+            product1.setSellPrice(product.getSellPrice());
+            product1.setUnitInStock(product.getUnitInStock());
+            product1.setPhoto(this.getUrlServer() + "/" + this.folderUploads + product.getPhoto());
+            products1.add(product1);
+        }
+        return products1;
     }
 
     @Transactional
@@ -58,4 +78,50 @@ public class ProductService {
 
     }
 
+    @Transactional
+    @Async
+    public void updateById(int id, String name, long barcode, double sellPrice, int unitInStock, int categoryId,
+            MultipartFile file) throws IOException {
+        var existingProduct = this.productRepository.findProductById(id);
+        if (existingProduct == null) {
+            throw new MyResourceNotFoundException("Product not found with id: " + id);
+
+        }
+        existingProduct.setProductName(name);
+        existingProduct.setBarcode(barcode);
+        existingProduct.setSellPrice(sellPrice);
+        existingProduct.setUnitInStock(unitInStock);
+        Category category = new Category();
+        category.setId(categoryId);
+        existingProduct.setCategory(category);
+        if (existingProduct.getPhoto() != null && !existingProduct.getPhoto().isEmpty()) {
+            if (file != null && !file.isEmpty()) {
+                FileUploadUtil.removePhoto(folderUploads, existingProduct.getPhoto());
+                String fileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
+                FileUploadUtil.saveFile(folderUploads, fileName, file);
+                existingProduct.setPhoto(fileName);
+            }
+        } else {
+            if (file != null && !file.isEmpty()) {
+                String fileName = UUID.randomUUID() + "_" + file.getOriginalFilename();
+                FileUploadUtil.saveFile(folderUploads, fileName, file);
+                existingProduct.setPhoto(fileName);
+            }
+        }
+        this.productRepository.save(existingProduct);
+    }
+
+    @Transactional
+    @Async
+    public void deleteById(int id) throws IOException {
+        var existingProduct = this.productRepository.findProductById(id);
+        if (existingProduct == null) {
+            throw new MyResourceNotFoundException("Product not found with id: " + id);
+
+        }
+        if (!existingProduct.getPhoto().isEmpty()) {
+            FileUploadUtil.removePhoto(folderUploads, existingProduct.getPhoto());
+        }
+        this.productRepository.deleteById(id);
+    }
 }
